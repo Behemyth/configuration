@@ -1,6 +1,6 @@
-{%- from 'includes/identities.jinja' import identities with context -%}
+{%- from 'includes/identities.jinja' import catalog with context -%}
 {#- Pin the shared workflow by commit; update this line to adopt a new revision. -#}
-{%- set native_check = "Behemyth/.github/.github/workflows/native-check.yml@507540e644ed9593ae3aaed1c71adcb568d87fd0" -%}
+{%- set native_check = "Behemyth/.github/.github/workflows/native-check.yml@5f686ef7092cf54322509af61036d6322d8c8bed" -%}
 {#- GitHub Actions does not support YAML merge keys, so both jobs repeat these inputs. -#}
 {%- macro shared_inputs() %}
       fast-install: pdm install -G native
@@ -20,9 +20,11 @@ on:
         description: Native identity to test
         type: choice
         required: true
+        default: all
         options:
-{%- for identity in identities %}
-          - {{ identity.name }}
+          - all
+{%- for identity in catalog.targets %}
+          - {{ identity }}
 {%- endfor %}
 
 permissions:
@@ -44,7 +46,7 @@ jobs:
     if: github.event_name == 'workflow_dispatch'
     uses: {{ native_check }}
     with:{{ shared_inputs() }}
-      targeted: true
 {%- raw %}
-      target-identity: ${{ inputs.identity }}
+      targeted: ${{ inputs.identity != 'all' }}
+      target-identity: ${{ inputs.identity != 'all' && inputs.identity || '' }}
 {%- endraw %}

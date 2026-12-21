@@ -157,8 +157,9 @@ Every release should pass:
 
 ## CMake presets
 
-When `use_cmake_presets` is enabled, the overlay renders presets from one
-identity table in `includes/identities.jinja`. An identity names one
+The overlay copies `tool/catalog.json` unchanged. The catalog defines the
+shared targets, configuration mappings, and public CMake names. Its schema is
+maintained in the configuration repository. An identity names one
 ABI-distinct target: `<os>-<arch>-<toolchain>[-<variant>]`.
 
 | Identity | Host |
@@ -170,43 +171,33 @@ ABI-distinct target: `<os>-<arch>-<toolchain>[-<variant>]`.
 | `linux-x64-clang-libcxx-sanitize` | Linux |
 | `macos-arm64-clang-libcxx` | macOS |
 
-Each identity has two kinds of preset. Use whichever suits your editor or
-workflow; they produce the same build.
+When `use_cmake_presets` is enabled, the overlay supplies single-config Ninja
+presets. The build host selects the Windows, Linux, or Darwin preset file.
 
-| Kind | Configure preset | Build and test presets | Binary directory |
-|------|------------------|------------------------|------------------|
-| Ninja Multi-Config | `<identity>` | `<identity>-multi-<configuration>` | `build/<identity>/multi` |
-| Ninja single-config | `<identity>-<configuration>` | `<identity>-<configuration>` | `build/<identity>/<configuration>` |
+| Target | Configure, build, test, and workflow presets |
+|--------|---------------------------------------------|
+| Windows or Linux x64 | `development`, `debug`, `release` |
+| Windows or Linux ARM64 | `arm64-development`, `arm64-debug`, `arm64-release` |
+| macOS ARM64 | `development`, `debug`, `release` |
+| Linux x64 ASan/UBSan | `sanitize` |
 
-- Multi-Config configures once; choose the configuration when building. CI and
-  the all-config workflow use this kind.
-- Single-config fixes the configuration when configuring. Visual Studio Open
-  Folder and VS Code CMake Tools both support it. Each single-config workflow
-  runs configure, build, and test for that configuration.
-- Configurations are `debug`, `development`, and `release`. Development is
-  optimized with debug information and assertions enabled. It uses the release
-  runtime and Release dependencies on every platform, so it remains
-  ABI-compatible with Release. The sanitizer identity supports Debug only.
-- Presets are filtered by host operating system, so each host lists only its own
-  identities.
-- Multi-config presets have a workflow preset named `<identity>`; run
-  `cmake --workflow --preset <identity>` to configure once and build/test each
-  supported configuration. Single-config workflows use the corresponding
-  `<identity>-<configuration>` names.
-- Every configure preset uses the committed
-  `tool/cmake/dependencies.cmake` shim. It optionally includes generated,
-  provider-specific search-path glue from
-  `build/<identity>/deps/dependencies.cmake`; it does not select a package
-  manager or replace a real CMake toolchain. Preset listing and configuration
-  do not require Python or CPPython; dependencies must be prepared or
-  otherwise discoverable before packages are required.
-- `porr install` is the explicit environment/dependency setup step. CMake does
-  not invoke Porringer, PDM, or CPPython.
+Each configuration has a separate `build/<identity>/<configuration>` directory
+and compilation database. Development is optimized with debug information and
+assertions; it uses Release dependencies and runtime. A preset's presence does
+not guarantee a compiler, runnable target, or CI certification.
 
-The same source renders `tool/identities.toml`, which CPPython reads to select
-and prepare a host identity. To add an identity, add one entry to
-`includes/identities.jinja`. Every preset kind and configuration is generated
-from that entry.
+Use `cmake --preset development` to configure for editing, or
+`cmake --workflow --preset development` to configure, build, and test.
+On native Windows ARM64, use `arm64-development`. Windows x64 cross-builds
+require an initialized MSVC x64-to-ARM64 developer environment before using
+the ARM64 presets. When benchmarks are enabled, `<identity>-bench` runs
+benchmark-labeled tests from the Release tree; ordinary tests exclude them.
+
+Every configure preset uses `tool/cmake/dependencies.cmake`. It optionally
+loads provider-specific glue from `build/<identity>/deps/dependencies.cmake`
+without replacing a toolchain file. Prepare dependencies separately or make
+them discoverable to CMake. Listing, configuring, and building do not invoke
+Copier, Python, or a package manager.
 
 If CPPython uses a non-default `build-path`, set the absolute CMake cache
 variable `SYNODIC_DEPENDENCIES_ROOT` to that directory. The shim then looks for
@@ -223,14 +214,20 @@ detects the manifest itself.
 When `use_cmake_presets` is enabled, the overlay renders
 `.github/workflows/native-check.yml`. It calls the shared native check in
 `Behemyth/.github`, pinned by commit, on pull requests, the merge queue, and
-manual single-identity runs. It has no push or scheduled trigger.
+manual runs. It has no push or scheduled trigger. Manual checks use a separate
+job from the required integration check.
 
-The workflow file contains nothing project-specific:
+The default manual choice is `all`; the other choices come from the catalog.
+Push a branch, then request the full matrix or one identity with GitHub CLI:
 
-- The manual run's identity choices come from the identity table.
-- The shared check runs every identity in the project's `tool/identities.toml`.
-- The shared check reads `.copier-answers.yml` to find the template revision
-  the project was rendered from, and verifies the identity table against it.
+```shell
+gh workflow run native-check.yml -R Behemyth/<repo> --ref <branch> -f identity=all
+gh workflow run native-check.yml -R Behemyth/<repo> --ref <branch> -f identity=windows-x64-msvc
+```
+
+The run uses the selected branch tip. A workflow must be available for manual
+dispatch in the repository; see GitHub's [manual workflow documentation](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/manually-run-a-workflow).
+The consumer also needs a CPPython revision that supports the JSON catalog.
 
 The project supplies this wiring:
 
@@ -239,7 +236,7 @@ The project supplies this wiring:
 | A `native` dependency group | Installed with `pdm install -G native`. It provides CPPython and the build tools. |
 | A `prepare` PDM script | Prepares native dependencies for the identity in `CPPYTHON_IDENTITY`, for example `cppython install [test]`. |
 | A committed `pdm.lock` | The fast stage runs `pdm lock --check`. |
-| A workflow preset per identity | The overlay's presets provide these. |
+| A workflow preset per configuration | Each public selection provides one. |
 | `tool/first-party.toml` (optional) | Pins Synodic packages that no remote serves yet. See the shared check's README. |
 | `tool/native-setup.py` (optional) | Provides host prerequisites that a runner image lacks. See the shared check's README. |
 

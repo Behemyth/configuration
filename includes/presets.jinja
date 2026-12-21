@@ -1,255 +1,111 @@
-{#-
-  Build identities rendered into the per-platform CMake presets.
-
-  Each identity produces:
-    - `<identity>`: Ninja Multi-Config configure preset (CI, CLI, and Visual
-      Studio users who pick the configuration at build time), with build and
-      test presets `<identity>-multi-<configuration>`.
-    - `<identity>-<configuration>`: single-configuration Ninja presets for
-      Visual Studio Open Folder and VS Code CMake Tools; configure, build, and
-      test presets share the name.
-
-  This file sits outside `_subdirectory`, so Copier never copies it.
--#}
-{%- from 'includes/identities.jinja' import dependency_build_types, identities, platforms with context -%}
-
-{%- macro join_flags(first, second) -%}
-{{ (first ~ " " ~ second) | trim }}
-{%- endmacro -%}
-
-{%- macro platform_presets(key) -%}
-{%- set platform = platforms[key] -%}
-{%- set base = platform.prefix ~ "-default" -%}
-{%- set host_condition -%}
-			"condition": {
-				"type": "equals",
-				"lhs": "${hostSystemName}",
-				"rhs": "{{ platform.host }}"
-			}
-{%- endset -%}
+{%- from 'includes/identities.jinja' import catalog with context -%}
+{%- set platforms = {
+    "windows": {"warnings": "/W4", "development": "/O2 /Ob2", "link": "/DEBUG /INCREMENTAL:NO /OPT:REF /OPT:ICF"},
+    "linux": {"warnings": "-Wall -Wextra -Wpedantic", "development": "-O2 -g", "link": ""},
+    "macos": {"warnings": "-Wall -Wextra -Wpedantic", "development": "-O2 -g", "link": ""}
+} -%}
+{%- macro platform_presets(os) -%}
+{%- set platform = platforms[os] -%}
 {
-	"version": 10,
-	"include": [
-		"../common/CMakePresets.json"
-	],
-	"configurePresets": [
-		{
-			"name": "{{ base }}",
-			"hidden": true,
-			"description": "Base preset for {{ platform.description }} identities",
-			"inherits": [
-				"default"
-			],
-{{ host_condition }},
-			"cacheVariables": {
-				"CMAKE_PROJECT_TOP_LEVEL_INCLUDES": "{% if key == 'windows' %}${sourceDir}/tool/cmake/platform/common/SetMSVCRuntime.cmake;{% endif %}${sourceDir}/tool/cmake/dependencies.cmake"{% if key == "windows" %},
-				"CMAKE_MSVC_DEBUG_INFORMATION_FORMAT": "$<$<CONFIG:Debug,Development>:ProgramDatabase>"
-{%- endif %}
-			}
-		},
-		{
-			"name": "{{ base }}-development",
-			"hidden": true,
-			"description": "Development configuration: optimized with debug info and assertions, Release ABI and dependencies",
-			"cacheVariables": {
-{%- if key == "windows" %}
-				"CMAKE_C_FLAGS_DEVELOPMENT": "{{ platform.development_compile }}",
-				"CMAKE_CXX_FLAGS_DEVELOPMENT": "{{ platform.development_compile }}",
-{%- else %}
-				"CMAKE_C_FLAGS_DEVELOPMENT": "{{ platform.development_compile }}",
-				"CMAKE_CXX_FLAGS_DEVELOPMENT": "{{ platform.development_compile }} -D_LIBCPP_HARDENING_MODE=_LIBCPP_HARDENING_MODE_EXTENSIVE",
-{%- endif %}
-{%- if platform.development_link %}
-				"CMAKE_EXE_LINKER_FLAGS_DEVELOPMENT": "{{ platform.development_link }}",
-				"CMAKE_SHARED_LINKER_FLAGS_DEVELOPMENT": "{{ platform.development_link }}",
-				"CMAKE_MODULE_LINKER_FLAGS_DEVELOPMENT": "{{ platform.development_link }}",
-{%- endif %}
-				"CMAKE_MAP_IMPORTED_CONFIG_DEVELOPMENT": "{{ dependency_build_types['Development'] }}"
-			}
-		}
-{%- for identity in identities if identity.platform == key %},
-		{
-			"name": "{{ identity.name }}-toolchain",
-			"hidden": true,
-			"description": "Compiler and flags for {{ identity.display }}",
-			"inherits": [
-				"{{ base }}"
-			],
-{%- if identity.get("architecture") %}
-			"architecture": {
-				"value": "{{ identity.get("architecture") }}",
-				"strategy": "external"
-			},
-{%- endif %}
-			"cacheVariables": {
-				"SYNODIC_BUILD_IDENTITY": "{{ identity.name }}",
-				"CMAKE_C_COMPILER": "{{ identity.c }}",
-				"CMAKE_CXX_COMPILER": "{{ identity.cxx }}",
-				"CMAKE_C_FLAGS_INIT": "{{ join_flags(platform.warnings, identity.get("c_flags", "")) }}",
-				"CMAKE_CXX_FLAGS_INIT": "{{ join_flags(platform.warnings, identity.cxx_flags) }}"
-{%- if identity.link_flags %},
-				"CMAKE_EXE_LINKER_FLAGS_INIT": "{{ identity.link_flags }}",
-				"CMAKE_SHARED_LINKER_FLAGS_INIT": "{{ identity.link_flags }}",
-				"CMAKE_MODULE_LINKER_FLAGS_INIT": "{{ identity.link_flags }}"
-{%- endif %}
-			},
-			"vendor": {
-				"microsoft.com/VisualStudioSettings/CMake/1.0": {
-					"intelliSenseMode": "{{ identity.intellisense }}"
-				}
-			}
-		},
-		{
-			"name": "{{ identity.name }}",
-			"displayName": "{{ identity.display }}",
-			"description": "Ninja Multi-Config: choose Debug, Development, or Release when building",
-			"generator": "Ninja Multi-Config",
-			"binaryDir": "${sourceDir}/build/{{ identity.name }}/multi",
-			"inherits": [
-				"{{ identity.name }}-toolchain",
-				"{{ base }}-development"
-			],
-			"cacheVariables": {
-				"CMAKE_CONFIGURATION_TYPES": "{{ identity.configurations | join(';') }}"
-			}
-		}
-{%- for configuration in identity.configurations %},
-		{
-			"name": "{{ identity.name }}-{{ configuration | lower }}",
-			"displayName": "{{ identity.display }} {{ configuration }}",
-			"description": "Ninja single-config {{ configuration }} build",
-			"generator": "Ninja",
-			"binaryDir": "${sourceDir}/build/{{ identity.name }}/{{ configuration | lower }}",
-			"inherits": [
-				"{{ identity.name }}-toolchain"{% if configuration == 'Development' %},
-				"{{ base }}-development"{% endif %}
-			],
-			"cacheVariables": {
-				"CMAKE_BUILD_TYPE": "{{ configuration }}"
-			}
-		}
-{%- endfor %}
-{%- endfor %}
-	],
-	"buildPresets": [
-		{
-			"name": "{{ base }}",
-			"hidden": true,
-			"inherits": [
-				"default"
-			],
-{{ host_condition }}
-		}
-{%- for identity in identities if identity.platform == key %}
-{%- for configuration in identity.configurations %},
-		{
-			"name": "{{ identity.name }}-multi-{{ configuration | lower }}",
-			"displayName": "{{ identity.display }} {{ configuration }}",
-			"configurePreset": "{{ identity.name }}",
-			"configuration": "{{ configuration }}",
-			"inherits": [
-				"{{ base }}"
-			]
-		},
-		{
-			"name": "{{ identity.name }}-{{ configuration | lower }}",
-			"displayName": "{{ identity.display }} {{ configuration }}",
-			"configurePreset": "{{ identity.name }}-{{ configuration | lower }}",
-			"inherits": [
-				"{{ base }}"
-			]
-		}
-{%- endfor %}
-{%- endfor %}
-	],
-	"testPresets": [
-		{
-			"name": "{{ base }}",
-			"hidden": true,
-			"inherits": [
-				"default"
-			],
-{{ host_condition }}
-		}
-{%- for identity in identities if identity.platform == key %}
-{%- for configuration in identity.configurations %},
-		{
-			"name": "{{ identity.name }}-multi-{{ configuration | lower }}",
-			"displayName": "{{ identity.display }} {{ configuration }}",
-			"configurePreset": "{{ identity.name }}",
-			"configuration": "{{ configuration }}",
-			"inherits": [
-				"{{ base }}"
-			]
-		},
-		{
-			"name": "{{ identity.name }}-{{ configuration | lower }}",
-			"displayName": "{{ identity.display }} {{ configuration }}",
-			"configurePreset": "{{ identity.name }}-{{ configuration | lower }}",
-			"inherits": [
-				"{{ base }}"
-			]
-		}
-{%- endfor %}
-{%- if use_benchmarks and 'Release' in identity.configurations %},
-		{
-			"name": "{{ identity.name }}-bench",
-			"displayName": "{{ identity.display }} Bench",
-			"configurePreset": "{{ identity.name }}-release",
-			"inherits": [
-				"default-bench",
-				"{{ base }}"
-			]
-		}
-{%- endif %}
-{%- endfor %}
-	],
-	"workflowPresets": [
-{%- for identity in identities if identity.platform == key %}
-{%- if not loop.first %},{% endif %}
-		{
-			"name": "{{ identity.name }}",
-			"displayName": "{{ identity.display }} All Configurations",
-			"description": "Configure once, then build and test each supported configuration",
-			"steps": [
-				{
-					"type": "configure",
-					"name": "{{ identity.name }}"
-				}
-{%- for configuration in identity.configurations %},
-				{
-					"type": "build",
-					"name": "{{ identity.name }}-multi-{{ configuration | lower }}"
-				},
-				{
-					"type": "test",
-					"name": "{{ identity.name }}-multi-{{ configuration | lower }}"
-				}
-{%- endfor %}
-			]
-		}
-{%- for configuration in identity.configurations %},
-		{
-			"name": "{{ identity.name }}-{{ configuration | lower }}",
-			"displayName": "{{ identity.display }} {{ configuration }}",
-			"description": "Configure, build, and test one single-config build",
-			"steps": [
-				{
-					"type": "configure",
-					"name": "{{ identity.name }}-{{ configuration | lower }}"
-				},
-				{
-					"type": "build",
-					"name": "{{ identity.name }}-{{ configuration | lower }}"
-				},
-				{
-					"type": "test",
-					"name": "{{ identity.name }}-{{ configuration | lower }}"
-				}
-			]
-		}
-{%- endfor %}
-{%- endfor %}
-	]
+  "version": 10,
+  "include": ["../../common/CMakePresets.json"],
+  "configurePresets": [
+    {
+      "name": "{{ os }}-base",
+      "hidden": true,
+      "inherits": ["default"],
+      "generator": "Ninja",
+      "cacheVariables": {
+        "CMAKE_EXPORT_COMPILE_COMMANDS": "ON",
+        "CMAKE_PROJECT_TOP_LEVEL_INCLUDES": "{% if os == 'windows' %}${sourceDir}/tool/cmake/platform/common/SetMSVCRuntime.cmake;{% endif %}${sourceDir}/tool/cmake/dependencies.cmake"{% if os == 'windows' %},
+        "CMAKE_MSVC_DEBUG_INFORMATION_FORMAT": "$<$<CONFIG:Debug,Development>:ProgramDatabase>"{% endif %}
+      }
+    },
+    {
+      "name": "{{ os }}-development",
+      "hidden": true,
+      "cacheVariables": {
+        "CMAKE_C_FLAGS_DEVELOPMENT": {{ platform.development | tojson }},
+        "CMAKE_CXX_FLAGS_DEVELOPMENT": {{ (platform.development ~ (" -D_LIBCPP_HARDENING_MODE=_LIBCPP_HARDENING_MODE_EXTENSIVE" if os != "windows" else "")) | tojson }},
+{% if platform.link %}
+        "CMAKE_EXE_LINKER_FLAGS_DEVELOPMENT": {{ platform.link | tojson }},
+        "CMAKE_SHARED_LINKER_FLAGS_DEVELOPMENT": {{ platform.link | tojson }},
+        "CMAKE_MODULE_LINKER_FLAGS_DEVELOPMENT": {{ platform.link | tojson }},
+{% endif %}
+        "CMAKE_MAP_IMPORTED_CONFIG_DEVELOPMENT": {{ catalog.published.Development | tojson }}
+      }
+    }
+{% for name, target in catalog.targets.items() if target.os == os %}
+    ,{
+      "name": {{ (name ~ "-toolchain") | tojson }},
+      "hidden": true,
+      "inherits": ["{{ os }}-base"],
+{% if os == "windows" %}
+      "architecture": {"value": {{ target.arch | tojson }}, "strategy": "external"},
+{% endif %}
+      "cacheVariables": {
+        "SYNODIC_BUILD_IDENTITY": {{ name | tojson }},
+        "CMAKE_C_COMPILER": {{ ("cl" if target.compiler == "msvc" else "clang") | tojson }},
+        "CMAKE_CXX_COMPILER": {{ ("cl" if target.compiler == "msvc" else "clang++") | tojson }},
+        "CMAKE_C_FLAGS_INIT": {{ (platform.warnings ~ (" -fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer" if target.get("variant") == "sanitize" else "")) | tojson }},
+        "CMAKE_CXX_FLAGS_INIT": {{ (platform.warnings ~ (" -stdlib=libc++" if target["standard-library"] == "libc++" else "") ~ (" -fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer" if target.get("variant") == "sanitize" else "")) | tojson }}{% if target["standard-library"] == "libc++" %},
+        "CMAKE_EXE_LINKER_FLAGS_INIT": {{ ("-stdlib=libc++" ~ (" -fsanitize=address,undefined" if target.get("variant") == "sanitize" else "")) | tojson }},
+        "CMAKE_SHARED_LINKER_FLAGS_INIT": {{ ("-stdlib=libc++" ~ (" -fsanitize=address,undefined" if target.get("variant") == "sanitize" else "")) | tojson }},
+        "CMAKE_MODULE_LINKER_FLAGS_INIT": {{ ("-stdlib=libc++" ~ (" -fsanitize=address,undefined" if target.get("variant") == "sanitize" else "")) | tojson }}{% endif %}
+      },
+      "vendor": {
+        "microsoft.com/VisualStudioSettings/CMake/1.0": {
+          "intelliSenseMode": "{{ 'macos' if os == 'macos' else os }}-{{ 'msvc' if target.compiler == 'msvc' else 'clang' }}-{{ target.arch }}"
+        }
+      }
+    }
+{% for configuration, selection in target.configurations.items() %}
+    ,{
+      "name": {{ selection.cmake | tojson }},
+      "displayName": {{ (name ~ " " ~ configuration) | tojson }},
+      "binaryDir": "${sourceDir}/build/{{ name }}/{{ configuration | lower }}",
+      "inherits": [{{ (name ~ "-toolchain") | tojson }}{% if configuration == "Development" %}, "{{ os }}-development"{% endif %}],
+      "cacheVariables": {"CMAKE_BUILD_TYPE": {{ configuration | tojson }}}
+    }
+{% endfor %}
+{% endfor %}
+  ],
+  "buildPresets": [
+{% set ns = namespace(first=true) %}
+{% for name, target in catalog.targets.items() if target.os == os %}
+{% for configuration, selection in target.configurations.items() %}
+    {% if not ns.first %},{% endif %}{"name": {{ selection.cmake | tojson }}, "configurePreset": {{ selection.cmake | tojson }}, "inherits": ["default"]}
+{% set ns.first = false %}
+{% endfor %}
+{% endfor %}
+  ],
+  "testPresets": [
+{% set ns = namespace(first=true) %}
+{% for name, target in catalog.targets.items() if target.os == os %}
+{% for configuration, selection in target.configurations.items() %}
+    {% if not ns.first %},{% endif %}{"name": {{ selection.cmake | tojson }}, "configurePreset": {{ selection.cmake | tojson }}, "inherits": ["default"]}
+{% set ns.first = false %}
+{% endfor %}
+{% if use_benchmarks and "Release" in target.configurations %}
+    ,{"name": {{ (name ~ "-bench") | tojson }}, "configurePreset": {{ target.configurations.Release.cmake | tojson }}, "inherits": ["default-bench"]}
+{% endif %}
+{% endfor %}
+  ],
+  "workflowPresets": [
+{% set ns = namespace(first=true) %}
+{% for name, target in catalog.targets.items() if target.os == os %}
+{% for configuration, selection in target.configurations.items() %}
+    {% if not ns.first %},{% endif %}{
+      "name": {{ selection.cmake | tojson }},
+      "steps": [
+        {"type": "configure", "name": {{ selection.cmake | tojson }}},
+        {"type": "build", "name": {{ selection.cmake | tojson }}},
+        {"type": "test", "name": {{ selection.cmake | tojson }}}
+      ]
+    }
+{% set ns.first = false %}
+{% endfor %}
+{% endfor %}
+  ]
 }
 {%- endmacro -%}

@@ -1,0 +1,71 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["version", "published", "targets", "cross-builds"],
+  "properties": {
+    "version": {"const": 1},
+    "published": {
+      "type": "object",
+      "minProperties": 1,
+      "propertyNames": {"minLength": 1},
+      "additionalProperties": {"type": "string", "minLength": 1}
+    },
+    "targets": {
+      "type": "object",
+      "minProperties": 1,
+      "propertyNames": {"pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"},
+      "additionalProperties": {"$ref": "#/$defs/target"}
+    },
+    "cross-builds": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["os", "arch", "target"],
+        "properties": {
+          "os": {"enum": ["windows", "linux", "macos"]},
+          "arch": {"enum": ["x64", "arm64"]},
+          "target": {"type": "string", "minLength": 1}
+        }
+      }
+    }
+  },
+  "$defs": {
+    "target": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["os", "arch", "compiler", "standard-library", "configurations"],
+      "properties": {
+        "os": {"enum": ["windows", "linux", "macos"]},
+        "arch": {"enum": ["x64", "arm64"]},
+        "compiler": {"enum": ["msvc", "clang"]},
+        "standard-library": {"enum": ["msvc", "libc++"]},
+        "variant": {"const": "sanitize"},
+        "configurations": {
+          "type": "object",
+          "minProperties": 1,
+          "propertyNames": {"minLength": 1},
+          "additionalProperties": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["cmake"],
+            "properties": {"cmake": {"type": "string", "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"}}
+          }
+        }
+      },
+      "allOf": [
+        {
+          "if": {"properties": {"os": {"const": "windows"}}},
+          "then": {"properties": {"compiler": {"const": "msvc"}, "standard-library": {"const": "msvc"}}},
+          "else": {"properties": {"compiler": {"const": "clang"}, "standard-library": {"const": "libc++"}}}
+        },
+        {
+          "if": {"required": ["variant"]},
+          "then": {"properties": {"os": {"const": "linux"}, "arch": {"const": "x64"}}}
+        }
+      ]
+    }
+  }
+}

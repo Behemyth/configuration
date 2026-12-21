@@ -1,0 +1,58 @@
+{
+  "version": 1,
+  "published": {
+    "Debug": "Debug",
+    "Development": "Release",
+    "Release": "Release"
+  },
+  "targets": {
+    "windows-x64-msvc": {
+      "os": "windows", "arch": "x64", "compiler": "msvc", "standard-library": "msvc",
+      "configurations": {
+        "Debug": {"cmake": "debug"},
+        "Development": {"cmake": "development"},
+        "Release": {"cmake": "release"}
+      }
+    },
+    "windows-arm64-msvc": {
+      "os": "windows", "arch": "arm64", "compiler": "msvc", "standard-library": "msvc",
+      "configurations": {
+        "Debug": {"cmake": "arm64-debug"},
+        "Development": {"cmake": "arm64-development"},
+        "Release": {"cmake": "arm64-release"}
+      }
+    },
+    "linux-x64-clang-libcxx": {
+      "os": "linux", "arch": "x64", "compiler": "clang", "standard-library": "libc++",
+      "configurations": {
+        "Debug": {"cmake": "debug"},
+        "Development": {"cmake": "development"},
+        "Release": {"cmake": "release"}
+      }
+    },
+    "linux-arm64-clang-libcxx": {
+      "os": "linux", "arch": "arm64", "compiler": "clang", "standard-library": "libc++",
+      "configurations": {
+        "Debug": {"cmake": "arm64-debug"},
+        "Development": {"cmake": "arm64-development"},
+        "Release": {"cmake": "arm64-release"}
+      }
+    },
+    "linux-x64-clang-libcxx-sanitize": {
+      "os": "linux", "arch": "x64", "compiler": "clang", "standard-library": "libc++",
+      "variant": "sanitize",
+      "configurations": {"Debug": {"cmake": "sanitize"}}
+    },
+    "macos-arm64-clang-libcxx": {
+      "os": "macos", "arch": "arm64", "compiler": "clang", "standard-library": "libc++",
+      "configurations": {
+        "Debug": {"cmake": "debug"},
+        "Development": {"cmake": "development"},
+        "Release": {"cmake": "release"}
+      }
+    }
+  },
+  "cross-builds": [
+    {"os": "windows", "arch": "x64", "target": "windows-arm64-msvc"}
+  ]
+}
