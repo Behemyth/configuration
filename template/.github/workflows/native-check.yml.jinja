@@ -1,6 +1,6 @@
 {%- from 'includes/identities.jinja' import catalog with context -%}
 {#- Pin the shared workflow by commit; update this line to adopt a new revision. -#}
-{%- set native_check = "Behemyth/.github/.github/workflows/native-check.yml@05b17477cc4e549e228a8b432343ce5a646cebb2" -%}
+{%- set native_check = "Behemyth/.github/.github/workflows/native-check.yml@3d7b86f3e20b291ee1467e077f6b43b8a00a12d7" -%}
 {#- GitHub Actions does not support YAML merge keys, so both jobs repeat these inputs. -#}
 {%- macro shared_inputs() %}
       fast-install: pdm install -G native
